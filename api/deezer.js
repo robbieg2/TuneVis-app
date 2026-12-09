@@ -9,7 +9,7 @@
 // Last.fm, used before, started requiring a paid Pro subscription in Dec 2026.
 
 const ALLOWED = [
-    /^chart\/0\/(tracks|artists)$/,
+    /^chart\/\d{1,6}\/(tracks|artists)$/,
     /^artist\/\d{1,15}\/(related|radio|top)$/,
     /^search\/(artist|track|album)$/,
     /^track\/(\d{1,15}|isrc:[A-Za-z0-9]{12})$/,

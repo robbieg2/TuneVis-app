@@ -1,14 +1,15 @@
 // genre-charts.js — what's popular in a genre right now, for the Discover page's
 // Trending tab (home.js) and the custom rankings page's popular pool (rank-general.js).
 //
-// Last.fm's tag.getTopTracks / tag.getTopArtists are all-time lists ("Thriller",
-// "Everlong"), so genre charts built on them never changed. Last.fm has no weekly chart
-// per genre, so genres use Spotify instead: tracks with that genre released this year or
-// last, sorted by Spotify's popularity score (which follows current listening), one song
-// per artist so a single new album can't fill the list. "All genres" still uses
-// today's worldwide chart from Deezer (deezer.js) in the pages themselves (Last.fm's
-// charts now need a paid subscription).
+// A genre's list is Deezer's daily chart for that genre (deezer.js), matched to Spotify,
+// one song per artist. Genres Deezer has no chart for (classical: its "Classical" chart
+// is mostly pop), or whose chart can't be matched, use Spotify instead: tracks with
+// that genre released this year or last, sorted by Spotify's popularity score. A
+// genre's artists are the leads of its tracks: Deezer's per-genre artist charts all
+// return the worldwide list. "All genres" uses Deezer's worldwide chart in the pages
+// themselves.
 import { getSpotifyToken } from "./auth.js";
+import { genreChart } from "./deezer.js";
 
 // The site's genre values that Spotify's genre: filter spells differently (checked
 // against the live API: "hip hop" and "rnb" return nothing).
@@ -32,9 +33,61 @@ const EDIT = /\b(slowed|sped[\s-]?up|speed[\s-]?up|reverb|nightcore)\b/i;
 // "Song (feat. X) - Remix" → "song": versions of the same song count once.
 const songKey = t => `${String(t.name).toLowerCase().replace(/\s*[([].*$/, "").replace(/\s+-\s+.*$/, "").trim()}|${t.artists?.[0]?.id}`;
 
-// Up to `limit` popular recent Spotify tracks in a genre (full Spotify track objects),
-// most popular first, at most `perArtist` per lead artist.
+// Up to `limit` tracks trending in a genre (full Spotify track objects), at most
+// `perArtist` per lead artist: Deezer's daily chart for the genre where Deezer has one
+// (deezer.js, DEEZER_GENRES), each found on Spotify by title and artist, in chart order;
+// otherwise, or if too few could be found, Spotify's popular recent tracks in it.
 export async function genreTrendingTracks(genre, { limit = 8, perArtist = 1 } = {}) {
+    const fromChart = await chartGenreTracks(genre, { limit, perArtist }).catch(() => []);
+    if (fromChart.length >= Math.min(limit, 6)) return fromChart;
+    return spotifyGenreTracks(genre, { limit, perArtist });
+}
+
+// The Spotify track for a chart entry: title (without "(feat. …)" / "[From …]") and
+// artist, preferring a result led by that artist.
+async function findOnSpotify({ name, artist }) {
+    const title = String(name).replace(/\s*[([].*$/, "").trim() || name;
+    const url = new URL("https://api.spotify.com/v1/search");
+    url.searchParams.set("q", `track:"${title}" artist:"${artist}"`);
+    url.searchParams.set("type", "track");
+    url.searchParams.set("market", "GB");
+    url.searchParams.set("limit", "5");
+    const items = (await spotifyGet(url.toString()).catch(() => null))?.tracks?.items || [];
+    const low = s => String(s || "").toLowerCase().trim();
+    // Best: led by the artist, the exact chart title, and not a live / remix / edit
+    // version unless the chart's title is one (Deezer's titles keep "(with …)", Spotify's
+    // search can return the live take first).
+    const VERSION = /\b(live|remix|mix|edit|acoustic|demo|version|instrumental)\b/i;
+    const score = t => (low(t.artists?.[0]?.name) === low(artist) ? 4 : 0)
+        + (low(t.name) === low(name) ? 2 : 0)
+        + (VERSION.test(t.name) && !VERSION.test(name) ? -3 : 0);
+    return items.slice().sort((a, b) => score(b) - score(a))[0] || null;
+}
+
+async function chartGenreTracks(genre, { limit, perArtist }) {
+    const chart = await genreChart(genre, 50);
+    if (!chart.length) return [];
+    const seen = new Set();
+    const perArtistCount = new Map();
+    const out = [];
+    // Looked up a few at a time, in chart order, only as far as needed.
+    for (let i = 0; i < chart.length && out.length < limit; i += 6) {
+        const found = await Promise.all(chart.slice(i, i + 6).map(findOnSpotify));
+        for (const t of found) {
+            if (!t?.id || out.length >= limit) continue;
+            const key = songKey(t);
+            const artist = t.artists?.[0]?.id;
+            if (EDIT.test(t.name) || seen.has(key) || (perArtistCount.get(artist) || 0) >= perArtist) continue;
+            seen.add(key);
+            perArtistCount.set(artist, (perArtistCount.get(artist) || 0) + 1);
+            out.push(t);
+        }
+    }
+    return out;
+}
+
+// Spotify's popular recent tracks in a genre, most popular first.
+async function spotifyGenreTracks(genre, { limit = 8, perArtist = 1 } = {}) {
     const year = new Date().getFullYear();
     const q = `genre:"${SPOTIFY_GENRES[genre] || genre}" year:${year - 1}-${year}`;
     const page = offset => {
