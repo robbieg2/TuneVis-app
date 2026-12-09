@@ -1,6 +1,6 @@
 // account-nav.js — the round account button in the page header. Signed out: a person
 // icon linking to sign in. Signed in: the user's profile picture (avatars.js) or
-// initial, opening a small menu: View profile, Your account, Saved rankings, Sign out.
+// initial, opening a small menu: View profile, Account & profile picture, Sign out.
 // Nothing is shown when accounts aren't configured.
 import { accountsConfigured, onUserChange, loginUrl, getSupabase } from "./supabase.js";
 import { avatarSrc, rememberAvatar } from "./avatars.js";
@@ -39,7 +39,6 @@ function initAccountNav() {
             </div>
             ${profileLink}
             <a class="account-menu-item" href="account.html">Account &amp; profile picture</a>
-            <a class="account-menu-item" href="rankings.html#saved-rankings">Saved rankings</a>
             <button type="button" class="account-menu-item account-menu-signout">Sign out</button>`;
         menu.querySelector(".account-menu-signout").addEventListener("click", async () => {
             const supabase = await getSupabase();
