@@ -23,6 +23,22 @@ export async function chartTracks(limit = 20) {
     return (data?.data || []).map(t => ({ name: t.title, artist: t.artist?.name || "" }));
 }
 
+// The site's genres (home.html / rank-general.html dropdowns) → Deezer chart genre ids
+// (api.deezer.com/genre). Classical is left out on purpose: Deezer's chart for it is
+// mostly pop Christmas songs, so genre-charts.js uses Spotify for it.
+export const DEEZER_GENRES = {
+    pop: 132, rock: 152, "hip hop": 116, electronic: 106, rnb: 165, indie: 85,
+    country: 84, metal: 464, jazz: 129, folk: 466, latin: 197,
+};
+
+// Today's chart for one of the site's genres: [{ name, artist }], [] if Deezer has none.
+export async function genreChart(genre, limit = 50) {
+    const id = DEEZER_GENRES[genre];
+    if (!id) return [];
+    const data = await quiet(deezer(`chart/${id}/tracks`, { limit }));
+    return (data?.data || []).map(t => ({ name: t.title, artist: t.artist?.name || "" }));
+}
+
 export async function chartArtists(limit = 20) {
     const data = await quiet(deezer("chart/0/artists", { limit }));
     return (data?.data || []).map(a => ({ name: a.name }));
