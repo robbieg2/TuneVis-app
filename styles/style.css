@@ -4658,3 +4658,39 @@ details.faq p { padding: 0 16px 14px; margin: 0; }
 @media (max-width: 767px) {
     .rank-view-actions .rank-friends-btn { flex: 1 0 100%; }
 }
+
+/* Refresh button beside "Recommended for you" (recommended-rankings.js). */
+.recommended-rankings .saved-rankings-head { justify-content: flex-start; gap: 10px; }
+
+.recommended-refresh {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    flex-shrink: 0;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.recommended-refresh svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.recommended-refresh.spinning svg { animation: recs-spin 0.9s linear infinite; }
+.recommended-refresh:disabled { cursor: default; }
+
+@keyframes recs-spin { to { transform: rotate(360deg); } }
+
+@media (hover: hover) {
+    .recommended-refresh:not(:disabled):hover { background: rgba(29, 185, 84, 0.18); border-color: rgba(29, 185, 84, 0.6); color: #fff; }
+}

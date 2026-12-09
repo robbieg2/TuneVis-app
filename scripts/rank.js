@@ -971,19 +971,30 @@ async function fetchSearchResults(query) {
     const requestId = ++searchRequestId;
 
     try {
+        // Spotify's artist: filter is a loose text match (searching "home" on The K's
+        // also brought back Hans Zimmer and Boston Pops), so results are kept only
+        // when this artist (by id) is credited, after asking for more of them.
+        const byThisArtist = item => (item?.artists || []).some(a => a.id === meta.id);
+        // Spotify's track:"…" / album:"…" filters miss partial titles ("pretty on the"
+        // found nothing), so the search is plain text and the title must contain every
+        // word typed (ignoring case and accents).
+        const fold = t => String(t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+        const words = fold(query).split(/\s+/).filter(Boolean);
+        const titled = item => words.every(w => fold(item?.name).includes(w));
+
         // Search 1: tracks whose title matches, scoped to this artist
         const trackUrl = new URL("https://api.spotify.com/v1/search");
-        trackUrl.searchParams.set("q", `track:"${query}" artist:"${meta.name}"`);
+        trackUrl.searchParams.set("q", `${query} ${meta.name}`);
         trackUrl.searchParams.set("type", "track");
-        trackUrl.searchParams.set("limit", "6");
+        trackUrl.searchParams.set("limit", "30");
         trackUrl.searchParams.set("market", "GB");
 
         // Search 2: albums whose title matches, scoped to this artist —
         // if found, pull that album's full tracklist into the results too
         const albumUrl = new URL("https://api.spotify.com/v1/search");
-        albumUrl.searchParams.set("q", `album:"${query}" artist:"${meta.name}"`);
+        albumUrl.searchParams.set("q", `${query} ${meta.name}`);
         albumUrl.searchParams.set("type", "album");
-        albumUrl.searchParams.set("limit", "2");
+        albumUrl.searchParams.set("limit", "10");
         albumUrl.searchParams.set("market", "GB");
 
         const [trackData, albumData] = await Promise.all([
@@ -991,7 +1002,7 @@ async function fetchSearchResults(query) {
             spotifyFetch(cachedToken, albumUrl.toString()),
         ]);
 
-        const trackResults = (trackData?.tracks?.items || []).map(t => ({
+        const trackResults = (trackData?.tracks?.items || []).filter(t => byThisArtist(t) && titled(t)).slice(0, 8).map(t => ({
             id: t.id,
             name: t.name,
             artists: (t.artists || []).map(a => a.name),
@@ -999,7 +1010,7 @@ async function fetchSearchResults(query) {
             sub: (t.artists || []).map(a => a.name).join(", "),
         }));
 
-        const matchedAlbums = albumData?.albums?.items || [];
+        const matchedAlbums = (albumData?.albums?.items || []).filter(al => byThisArtist(al) && titled(al)).slice(0, 2);
         let albumTrackResults = [];
 
         if (matchedAlbums.length) {
@@ -1012,7 +1023,7 @@ async function fetchSearchResults(query) {
             );
 
             albumTrackLists.forEach(({ album, tracks }) => {
-                tracks.forEach(t => {
+                tracks.filter(byThisArtist).forEach(t => {
                     albumTrackResults.push({
                         id: t.id,
                         name: t.name,
@@ -1024,10 +1035,14 @@ async function fetchSearchResults(query) {
             });
         }
 
+        // One row per song: the same song on a single, the album and its deluxe edition
+        // has three ids ("Hometown" showed three times).
         const seen = new Set();
         const combined = [...trackResults, ...albumTrackResults].filter(t => {
-            if (seen.has(t.id)) return false;
+            const key = albumKey(t.name);
+            if (seen.has(t.id) || seen.has(key)) return false;
             seen.add(t.id);
+            seen.add(key);
             return true;
         }).slice(0, 12);
 
@@ -1044,7 +1059,7 @@ async function fetchSearchResults(query) {
 
 function renderSearchResults(results) {
     if (!results.length) {
-        trackSearchSuggestions.innerHTML = `<p class="track-suggestion-empty">No matching songs or albums found</p>`;
+        trackSearchSuggestions.innerHTML = `<p class="track-suggestion-empty">No songs or albums by ${esc(meta.name)} match that</p>`;
         trackSearchSuggestions.style.display = "block";
         return;
     }

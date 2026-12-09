@@ -90,7 +90,20 @@ async function findAlbum(title, artistName) {
 const artistUrl = (id, albums) => `rank.html?type=artist&id=${encodeURIComponent(id)}${albums ? "&list=albums" : ""}`;
 const albumUrl = id => `rank.html?type=album&id=${encodeURIComponent(id)}`;
 
-async function buildRecommendations(rankings) {
+// A shuffled copy (Fisher–Yates).
+function shuffled(list) {
+    const out = list.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+}
+
+// fresh (the refresh button): draw from a wider pool in a random order, so pressing it
+// brings up different suggestions; avoid: ids just shown, skipped where possible.
+async function buildRecommendations(rankings, { fresh = false, avoid = new Set() } = {}) {
+    const mix = list => (fresh ? shuffled(list) : list);
     const rankedAlbums = new Set(rankings.filter(r => r.kind === "album").map(r => r.source_id));
     // By name too, so another edition of an album you've ranked (deluxe vs standard)
     // isn't suggested.
@@ -100,14 +113,14 @@ async function buildRecommendations(rankings) {
     const usedAlbums = new Set(), usedArtists = new Set();
     let group = "missingAlbum";   // which kind of suggestion the add* calls are making
     const addAlbum = card => {
-        if (!card.id || rankedAlbums.has(card.id) || usedAlbums.has(card.id)) return false;
+        if (!card.id || rankedAlbums.has(card.id) || usedAlbums.has(card.id) || avoid.has(card.id)) return false;
         if (card.name && rankedAlbumNames.has(albumKey(card.name))) return false;
         usedAlbums.add(card.id);
         cards.push({ ...card, group, href: albumUrl(card.id), round: false });
         return true;
     };
     const addArtist = (card, albums) => {
-        if (!card.id || rankedArtists.has(card.id) || usedArtists.has(card.id)) return false;
+        if (!card.id || rankedArtists.has(card.id) || usedArtists.has(card.id) || avoid.has(card.id)) return false;
         usedArtists.add(card.id);
         cards.push({ ...card, group, href: artistUrl(card.id, albums), round: true });
         return true;
@@ -115,8 +128,8 @@ async function buildRecommendations(rankings) {
 
     // 1. Albums in an artist's Albums & EPs ranking with no album ranking of their own.
     let n = 0;
-    for (const r of rankings.filter(r => r.kind === "artist_albums")) {   // newest first
-        for (const item of r.items || []) {
+    for (const r of mix(rankings.filter(r => r.kind === "artist_albums"))) {   // newest first
+        for (const item of mix(r.items || [])) {
             if (n >= LIMITS.missingAlbum) break;
             if (addAlbum({ id: item.id, name: item.name, image: item.image, reason: `From your ${r.source_name || "artist"} albums ranking` })) n++;
         }
@@ -133,9 +146,10 @@ async function buildRecommendations(rankings) {
             albumsByArtist.get(artistId).push(r.source_name || r.title);
         }
     }
-    const unranked = [...albumsByArtist.entries()]
-        .filter(([id]) => !rankedArtists.has(id))
+    const unranked = mix([...albumsByArtist.entries()]
+        .filter(([id]) => !rankedArtists.has(id) && !avoid.has(id))
         .sort((a, b) => b[1].length - a[1].length)
+        .slice(0, fresh ? 8 : LIMITS.missingArtist))
         .slice(0, LIMITS.missingArtist);
     const unrankedInfo = await artistsById(unranked.map(([id]) => id));
     for (const [id, titles] of unranked) {
@@ -148,10 +162,10 @@ async function buildRecommendations(rankings) {
     // 3. Albums by artists whose top tracks are ranked: their newest album not ranked.
     group = "artistAlbum";
     n = 0;
-    for (const r of rankings.filter(r => r.kind === "artist").slice(0, 4)) {
+    for (const r of mix(rankings.filter(r => r.kind === "artist")).slice(0, 4)) {
         if (n >= LIMITS.artistAlbum) break;
         const data = await quiet(spotifyGet(`https://api.spotify.com/v1/artists/${encodeURIComponent(r.source_id)}/albums?include_groups=album&market=GB&limit=10`));
-        const album = (data?.items || []).find(a => !rankedAlbums.has(a.id) && !usedAlbums.has(a.id));
+        const album = mix(data?.items || []).find(a => !rankedAlbums.has(a.id) && !usedAlbums.has(a.id) && !avoid.has(a.id));
         if (album && addAlbum({ id: album.id, name: album.name, image: imageOf(album), reason: `By ${r.source_name || "an artist you ranked"}` })) n++;
     }
 
@@ -161,8 +175,9 @@ async function buildRecommendations(rankings) {
     const names = new Map();   // artistId → name
     rankings.filter(r => r.kind === "artist" || r.kind === "artist_albums").forEach(r => names.set(r.source_id, r.source_name));
     unrankedInfo.forEach(a => names.set(a.id, a.name));
-    const seeds = [...names.keys()]
+    const seeds = mix([...names.keys()]
         .sort((a, b) => (averages.get(b)?.average ?? 0) - (averages.get(a)?.average ?? 0))
+        .slice(0, fresh ? 6 : 3))
         .slice(0, 3)
         .map(id => names.get(id))
         .filter(Boolean);
@@ -172,7 +187,7 @@ async function buildRecommendations(rankings) {
     for (const seed of seeds) {
         if (similarFound.length >= LIMITS.similarArtist) break;
         const data = await quiet(lastfm("artist.getSimilar", { artist: seed, limit: "8", autocorrect: "1" }));
-        for (const s of data?.similarartists?.artist || []) {
+        for (const s of mix(data?.similarartists?.artist || [])) {
             if (similarFound.length >= LIMITS.similarArtist) break;
             if ([...names.values()].some(nm => sameName(nm, s.name))) continue;
             const a = await findArtist(s.name);
@@ -188,7 +203,7 @@ async function buildRecommendations(rankings) {
     for (const a of similarFound) {
         if (n >= LIMITS.similarAlbum) break;
         const data = await quiet(lastfm("artist.getTopAlbums", { artist: a.name, limit: "3", autocorrect: "1" }));
-        const top = (data?.topalbums?.album || []).find(x => x?.name && x.name !== "(null)");
+        const top = mix(data?.topalbums?.album || []).find(x => x?.name && x.name !== "(null)");
         if (!top) continue;
         const album = await findAlbum(top.name, a.name);
         if (album && addAlbum({ id: album.id, name: album.name, image: album.image, reason: `${album.artist} · similar to ${a.seed}` })) n++;
@@ -252,7 +267,8 @@ function showLoading() {
 }
 
 let loadId = 0;
-async function load(user) {
+// refresh (the button): skip the cached list and work out a different one.
+async function load(user, { refresh = false } = {}) {
     if (!section) return;
     const id = ++loadId;
     if (!user) { section.hidden = true; return; }
@@ -272,13 +288,20 @@ async function load(user) {
     }
 
     const sig = signature(user.id, rankings);
-    let cards = readCache(sig);
+    let cards = refresh ? null : readCache(sig);
     if (!cards) {
+        const avoid = new Set(refresh ? shownCards.map(c => c.id) : []);
         showLoading();
-        cards = await buildRecommendations(rankings).catch(err => { console.warn("[recs]", err); return []; });
+        cards = await buildRecommendations(rankings, { fresh: refresh, avoid }).catch(err => { console.warn("[recs]", err); return []; });
+        // Not enough new ones (a small library): allow repeats rather than a short list.
+        if (refresh && cards.length < 4) {
+            cards = await buildRecommendations(rankings, { fresh: true }).catch(() => cards);
+        }
         if (id !== loadId) return;
         if (cards.length) writeCache(sig, cards);
     }
+    refreshBtn?.classList.remove("spinning");
+    if (refreshBtn) refreshBtn.disabled = false;
     gridEl.removeAttribute("aria-busy");
     section.hidden = !cards.length;
     shownCards = cards;
@@ -302,6 +325,15 @@ function renderCards() {
         rightBtn: document.getElementById("recommended-right"),
     });
 }
+
+// The refresh button beside the heading.
+const refreshBtn = document.getElementById("recommended-refresh");
+refreshBtn?.addEventListener("click", () => {
+    if (!currentUser || refreshBtn.disabled) return;
+    refreshBtn.disabled = true;
+    refreshBtn.classList.add("spinning");
+    load(currentUser, { refresh: true });
+});
 
 let currentUser = null;
 onUserChange(user => { currentUser = user; load(user); });

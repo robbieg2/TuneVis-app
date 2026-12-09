@@ -141,7 +141,7 @@ function renderRankings() {
         ${shown.length ? `<div class="saved-grid" id="profile-grid"></div>` : `<p class="tab-empty">Nothing in this folder yet.</p>`}`;
     const grid = bodyEl.querySelector("#profile-grid");
     shown.forEach(r => grid?.appendChild(card(r, self)));
-    // Pinned favourites: one horizontal row that loops round (loop-carousel.js).
+    // Pinned favourites: one horizontal row, start to finish (no looping).
     const pinnedRow = bodyEl.querySelector("#pinned-grid");
     if (pinnedRow) {
         loopCarousel(pinnedRow, {
@@ -149,6 +149,7 @@ function renderRankings() {
             build: e => card(e, self),
             leftBtn: bodyEl.querySelector("#pinned-left"),
             rightBtn: bodyEl.querySelector("#pinned-right"),
+            loop: false,   // up to 5 pins: scroll once from start to finish
         });
     }
 }

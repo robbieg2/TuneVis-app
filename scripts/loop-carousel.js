@@ -13,12 +13,15 @@
 //
 //   loopCarousel(rowEl, { items, build: item => Element, leftBtn, rightBtn })
 // Call it again with new items to re-fill the row.
+//
+// { loop: false } makes an ordinary row instead (the pinned favourites on profiles): it
+// scrolls from the first card to the last and stops, and each arrow hides at its end.
 
 const SETTLE_MS = 140;
 
-export function loopCarousel(carousel, { items = [], build, leftBtn = null, rightBtn = null }) {
+export function loopCarousel(carousel, { items = [], build, leftBtn = null, rightBtn = null, loop = true }) {
     const state = carousel._loop || (carousel._loop = {});
-    Object.assign(state, { items, build, leftBtn, rightBtn, looping: false, start: 0, setWidth: 0 });
+    Object.assign(state, { items, build, leftBtn, rightBtn, loop, looping: false, start: 0, setWidth: 0 });
     carousel.innerHTML = "";
     items.forEach(item => carousel.appendChild(build(item)));
     wireOnce(carousel);
@@ -48,6 +51,14 @@ function showButtons(state, on) {
     for (const btn of [state.leftBtn, state.rightBtn]) if (btn) btn.style.display = on ? "block" : "none";
 }
 
+// A row that doesn't loop: each arrow shows only while there's more that way.
+function updateEnds(carousel) {
+    const { leftBtn, rightBtn } = carousel._loop;
+    const overflow = carousel.scrollWidth > carousel.clientWidth + 1;
+    if (leftBtn) leftBtn.style.display = overflow && carousel.scrollLeft > 1 ? "block" : "none";
+    if (rightBtn) rightBtn.style.display = overflow && carousel.scrollLeft < carousel.scrollWidth - carousel.clientWidth - 1 ? "block" : "none";
+}
+
 // Adds the copies and works out where the real set starts and how wide it is.
 // keep: how far through the set to sit afterwards (0–1), so a resize stays in place.
 function layout(carousel, keep = 0) {
@@ -65,6 +76,9 @@ function layout(carousel, keep = 0) {
         jump(carousel, 0);
         return;
     }
+    // An ordinary row keeps its place when laid out again: the arrows appearing or
+    // hiding change its width, and that mustn't send it back to the start.
+    if (!state.loop) { updateEnds(carousel); return; }
 
     const gap = parseFloat(getComputedStyle(carousel).columnGap) || 0;
     const cardWidth = originals[0].getBoundingClientRect().width + gap;
@@ -105,6 +119,7 @@ function jump(carousel, x) {
 // Inside the copies: move to the same place in the real set.
 function settle(carousel) {
     const state = carousel._loop;
+    if (state && !state.loop) { updateEnds(carousel); return; }
     if (!state?.looping) return;
     const x = carousel.scrollLeft;
     if (x < state.start - 1) jump(carousel, x + state.setWidth);
@@ -122,7 +137,10 @@ function wireOnce(carousel) {
         clearTimeout(timer);
         timer = setTimeout(() => { if (!touching) settle(carousel); }, SETTLE_MS);
     };
-    carousel.addEventListener("scroll", schedule, { passive: true });
+    carousel.addEventListener("scroll", () => {
+        if (carousel._loop && !carousel._loop.loop) updateEnds(carousel);   // arrows follow the position
+        schedule();
+    }, { passive: true });
     carousel.addEventListener("touchstart", () => { touching = true; }, { passive: true });
     carousel.addEventListener("touchend", () => { touching = false; schedule(); }, { passive: true });
     carousel.addEventListener("touchcancel", () => { touching = false; schedule(); }, { passive: true });
