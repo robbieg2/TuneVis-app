@@ -4,9 +4,8 @@ import { buildRankingText, buildRankingImage, downloadCanvas, copyText } from ".
 import { initSaveButton, KIND_LABELS } from "./saved-rankings.js";
 import { setViewMode, renderRankView, setSavedRanking, setFriendRanking } from "./rank-view.js";
 import { genreTrendingTracks, genreTrendingArtists } from "./genre-charts.js";
+import { chartTracks, chartArtists } from "./deezer.js";
 
-const LASTFM_API_KEY = "2e23f6b1b4b3345ab5e33a788a072303";
-const LASTFM_BASE = "https://ws.audioscrobbler.com/2.0/";
 const POOL_CACHE_TTL = 60 * 60 * 1000; // 1 hour
 
 const backBtn = document.getElementById("back-btn");
@@ -238,46 +237,28 @@ async function spotifyFetch(url) {
     return res.json();
 }
 
-async function lastfmChart(method, limit, extraParams = {}) {
-    const url = new URL(LASTFM_BASE);
-    url.searchParams.set("method", method);
-    url.searchParams.set("api_key", LASTFM_API_KEY);
-    url.searchParams.set("limit", String(limit));
-    url.searchParams.set("format", "json");
-    Object.entries(extraParams).forEach(([k, v]) => url.searchParams.set(k, v));
-    const res = await fetch(url.toString());
-    return res.json();
-}
-
+// Looks each item up, 4 at a time, keeping the original (chart) order.
 async function resolveConcurrently(items, resolver, concurrency = 4) {
-    const results = [];
+    const results = new Array(items.length).fill(null);
     let idx = 0;
     async function worker() {
         while (idx < items.length) {
-            const item = items[idx++];
-            try {
-                const resolved = await resolver(item);
-                if (resolved) results.push(resolved);
-            } catch {}
+            const at = idx++;
+            try { results[at] = await resolver(items[at]); } catch {}
         }
     }
     await Promise.all(Array.from({ length: concurrency }, worker));
-    return results;
+    return results.filter((r, i) => r && results.findIndex(x => x?.id === r.id) === i);
 }
 
-// A genre's pool is what's popular in it now (genre-charts.js); Last.fm's tag charts
-// are all-time lists, so they're only the fallback. "All genres" is this week's chart.
+// A genre's pool is what's popular in it now (genre-charts.js). "All genres" is
+// today's worldwide chart from Deezer (deezer.js), each looked up on Spotify.
 async function fetchPopularArtists(genre) {
     if (genre && genre !== "all") {
         const current = await genreTrendingArtists(genre, { limit: 15 }).catch(() => []);
-        if (current.length >= 6) return current.map(a => ({ id: a.id, name: a.name, subtitle: "Artist", image: a.image }));
+        return current.map(a => ({ id: a.id, name: a.name, subtitle: "Artist", image: a.image }));
     }
-    const data = genre && genre !== "all"
-        ? await lastfmChart("tag.getTopArtists", 15, { tag: genre })
-        : await lastfmChart("chart.getTopArtists", 15);
-    const artists = genre && genre !== "all"
-        ? data?.topartists?.artist || []
-        : data?.artists?.artist || [];
+    const artists = await chartArtists(15);
     return resolveConcurrently(artists, async a => {
         const url = new URL("https://api.spotify.com/v1/search");
         url.searchParams.set("q", `artist:"${a.name}"`);
@@ -293,22 +274,17 @@ async function fetchPopularArtists(genre) {
 async function fetchPopularTracks(genre) {
     if (genre && genre !== "all") {
         const current = await genreTrendingTracks(genre, { limit: 15 }).catch(() => []);
-        if (current.length >= 6) {
-            return current.map(item => ({
-                id: item.id,
-                name: item.name,
-                subtitle: (item.artists || []).map(a => a.name).join(", "),
-                image: item.album?.images?.[0]?.url || "",
-            }));
-        }
+        return current.map(item => ({
+            id: item.id,
+            name: item.name,
+            subtitle: (item.artists || []).map(a => a.name).join(", "),
+            image: item.album?.images?.[0]?.url || "",
+        }));
     }
-    const data = genre && genre !== "all"
-        ? await lastfmChart("tag.getTopTracks", 15, { tag: genre })
-        : await lastfmChart("chart.getTopTracks", 15);
-    const tracks = data?.tracks?.track || [];
+    const tracks = await chartTracks(15);
     return resolveConcurrently(tracks, async t => {
         const url = new URL("https://api.spotify.com/v1/search");
-        url.searchParams.set("q", `track:"${t.name}" artist:"${t.artist?.name || ""}"`);
+        url.searchParams.set("q", `track:"${t.name}" artist:"${t.artist}"`);
         url.searchParams.set("type", "track");
         url.searchParams.set("limit", "1");
         const data = await spotifyFetch(url.toString());

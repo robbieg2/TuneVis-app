@@ -4,8 +4,8 @@ import { openInSpotifyHtml } from "./spotify-open.js";
 import { getUser } from "./supabase.js";
 import { loopCarousel } from "./loop-carousel.js";
 import { genreTrendingTracks } from "./genre-charts.js";
+import { chartTracks } from "./deezer.js";
 
-const LASTFM_API_KEY = "2e23f6b1b4b3345ab5e33a788a072303";
 const TRENDING_CACHE_KEY = "tunevis_trending_cache";
 const TRENDING_CACHE_TTL = 60 * 60 * 1000; // 1 hour
 
@@ -122,51 +122,39 @@ async function fetchTrendingTracks(genre = "all") {
 
   const isGenreScoped = genre && genre !== "all";
 
-  // A genre: popular recent Spotify tracks in it (genre-charts.js). Last.fm's
-  // tag.getTopTracks is an all-time list, so it never changed; it's only the fallback.
+  // A genre: popular recent Spotify tracks in it (genre-charts.js).
   if (isGenreScoped) {
     const current = await genreTrendingTracks(genre, { limit: 8 }).catch(() => []);
-    if (current.length >= 4) {
-      try { localStorage.setItem(cacheKey, JSON.stringify({ tracks: current, cachedAt: Date.now() })); } catch {}
-      return current;
-    }
+    try { localStorage.setItem(cacheKey, JSON.stringify({ tracks: current, cachedAt: Date.now() })); } catch {}
+    return current;
   }
 
-  // 1. Get Last.fm chart: this week's global chart, or (fallback) the genre's tag chart
-  const lfUrl = new URL("https://ws.audioscrobbler.com/2.0/");
-  lfUrl.searchParams.set("method", isGenreScoped ? "tag.getTopTracks" : "chart.getTopTracks");
-  lfUrl.searchParams.set("api_key", LASTFM_API_KEY);
-  lfUrl.searchParams.set("limit", "8");
-  lfUrl.searchParams.set("format", "json");
-  if (isGenreScoped) lfUrl.searchParams.set("tag", genre);
-
-  const lfRes = await fetch(lfUrl.toString());
-  const lfData = await lfRes.json();
-  const lfTracks = lfData?.tracks?.track || [];
-
-  // 2. Resolve each to Spotify (concurrently, up to 4 at a time)
-  const resolved = [];
-  const queue = lfTracks.slice(0, 8);
+  // All genres: today's worldwide chart from Deezer (deezer.js; Last.fm's chart now
+  // needs a paid subscription), each song looked up on Spotify, 4 at a time, in
+  // chart order.
+  const chart = await chartTracks(12);
+  const found = new Array(chart.length).fill(null);
   const concurrency = 4;
   let idx = 0;
 
   async function worker() {
-    while (idx < queue.length) {
-      const t = queue[idx++];
+    while (idx < chart.length) {
+      const at = idx++;
+      const t = chart[at];
       try {
-        const q = `track:"${t.name}" artist:"${t.artist?.name || ""}"`;
+        const q = `track:"${t.name}" artist:"${t.artist}"`;
         const res = await spotifyGet(
           `https://api.spotify.com/v1/search?q=${encodeURIComponent(q)}&type=track&limit=1`
         );
         const data = await res.json();
-        const item = data?.tracks?.items?.[0];
-        // Two chart entries can resolve to the same Spotify track: show it once.
-        if (item && !resolved.some(r => r.id === item.id)) resolved.push(item);
+        found[at] = data?.tracks?.items?.[0] || null;
       } catch {}
     }
   }
 
   await Promise.all(Array.from({ length: concurrency }, worker));
+  // Two chart entries can resolve to the same Spotify track: show it once.
+  const resolved = found.filter((item, i) => item && found.findIndex(x => x?.id === item.id) === i).slice(0, 8);
 
   // Cache result
   try {

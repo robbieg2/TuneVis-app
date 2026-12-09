@@ -4,8 +4,9 @@
 //   1. albums from an artist's Albums & EPs ranking that have no album ranking yet;
 //   2. artists whose albums they've ranked but who have no artist ranking yet;
 //   3. albums by artists whose top tracks they've ranked, not ranked yet;
-//   4. artists similar to their favourite artists (Last.fm artist.getSimilar);
-//   5. the best-known album by some of those similar artists (Last.fm artist.getTopAlbums).
+//   4. artists similar to their favourite artists (Deezer's related artists);
+//   5. the best-known album by some of those similar artists (the album of one of
+//      their top Deezer tracks).
 // Nothing already ranked is suggested. The result is cached in localStorage for an
 // hour (tunevis_recs_cache), keyed by the user's rankings, so the page doesn't call the
 // APIs on every visit. Every lookup is optional: a failure just means fewer cards.
@@ -15,8 +16,8 @@ import { listRankings } from "./saved-rankings.js";
 import { albumArtists, artistAverages } from "./artist-ratings.js";
 import { loopCarousel } from "./loop-carousel.js";
 import { albumKey } from "./album-editions.js";
+import { relatedArtists, artistTopTracks } from "./deezer.js";
 
-const LASTFM_API_KEY = "2e23f6b1b4b3345ab5e33a788a072303";
 const CACHE_KEY = "tunevis_recs_cache";
 const CACHE_TTL = 60 * 60 * 1000;
 const MAX_CARDS = 8;
@@ -38,17 +39,6 @@ async function spotifyGet(url) {
     return res.json();
 }
 
-async function lastfm(method, params) {
-    const url = new URL("https://ws.audioscrobbler.com/2.0/");
-    url.searchParams.set("method", method);
-    url.searchParams.set("api_key", LASTFM_API_KEY);
-    url.searchParams.set("format", "json");
-    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Last.fm ${res.status}`);
-    return res.json();
-}
-
 const quiet = promise => promise.catch(err => { console.warn("[recs]", err); return null; });
 const imageOf = obj => obj?.images?.[1]?.url || obj?.images?.[0]?.url || "";
 const sameName = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
@@ -63,7 +53,7 @@ async function artistsById(ids) {
     return out;
 }
 
-// The Spotify artist for a name from Last.fm (exact name match only, to avoid
+// The Spotify artist for a name from Deezer (exact name match only, to avoid
 // suggesting a different artist with a similar name).
 async function findArtist(name) {
     const url = new URL("https://api.spotify.com/v1/search");
@@ -186,8 +176,8 @@ async function buildRecommendations(rankings, { fresh = false, avoid = new Set()
     const similarFound = [];
     for (const seed of seeds) {
         if (similarFound.length >= LIMITS.similarArtist) break;
-        const data = await quiet(lastfm("artist.getSimilar", { artist: seed, limit: "8", autocorrect: "1" }));
-        for (const s of mix(data?.similarartists?.artist || [])) {
+        // Deezer's related artists (Last.fm's now need a paid subscription).
+        for (const s of mix(await relatedArtists(seed, 8))) {
             if (similarFound.length >= LIMITS.similarArtist) break;
             if ([...names.values()].some(nm => sameName(nm, s.name))) continue;
             const a = await findArtist(s.name);
@@ -202,10 +192,11 @@ async function buildRecommendations(rankings, { fresh = false, avoid = new Set()
     n = 0;
     for (const a of similarFound) {
         if (n >= LIMITS.similarAlbum) break;
-        const data = await quiet(lastfm("artist.getTopAlbums", { artist: a.name, limit: "3", autocorrect: "1" }));
-        const top = mix(data?.topalbums?.album || []).find(x => x?.name && x.name !== "(null)");
+        // Their best-known album: the album of one of their top Deezer tracks.
+        const tops = await artistTopTracks(a.name, 5);
+        const top = mix(tops.slice(0, fresh ? 5 : 1)).find(x => x.album);
         if (!top) continue;
-        const album = await findAlbum(top.name, a.name);
+        const album = await findAlbum(top.album, a.name);
         if (album && addAlbum({ id: album.id, name: album.name, image: album.image, reason: `${album.artist} · similar to ${a.seed}` })) n++;
     }
 

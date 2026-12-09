@@ -2,7 +2,6 @@
 import { getSpotifyToken } from "./auth.js";
 
 export const RECCOBEATS_BASE = "https://api.reccobeats.com/v1";
-export const LASTFM_BASE = "https://ws.audioscrobbler.com/2.0/";
 
 // Cache audio features by Spotify track ID
 const audioFeatureCache = new Map();
@@ -104,104 +103,6 @@ export async function getManyFeaturesFromReccoBeats(spotifyIds) {
     });
 
     return map;
-}
-
-// Get similar tracks from Last.fm API
-export async function lastfmGetSimilarTracks({ apiKey, artist, track, limit = 50 }) {
-    if (!apiKey) throw new Error("Last.fm key missing");
-	
-	const a = String(artist || "").trim();
-	const t = String(track || "").trim();
-    if (!a || !t) return [];
-
-    const url = new URL(LASTFM_BASE);
-    url.searchParams.set("method", "track.getSimilar");
-    url.searchParams.set("api_key", apiKey);
-    url.searchParams.set("artist", a);
-    url.searchParams.set("track", t);
-    url.searchParams.set("autocorrect", "1");
-    url.searchParams.set("limit", String(limit));
-    url.searchParams.set("format", "json");
-
-    const res = await fetch(url.toString());
-    const data = await res.json();
-
-    if (!res.ok || data?.error) {
-        throw new Error(`Last.fm getSimilar failed: ${data?.message || res.status}`);
-    }
-
-    const raw = data?.similartracks?.track;
-    const items = Array.isArray(raw) ? raw : raw ? [raw] : [];
-
-    return items
-        .map((t) => ({
-            name: (t?.name || "").trim(),
-            artist: (t?.artist?.name || t?.artist || "").trim(),
-            match: Number(t?.match ?? 0),
-        }))
-        .filter((t) => t.name && t.artist);
-}
-
-// Fallback: Get similar artists if similar songs is unavailable
-export async function lastfmGetSimilarArtists({ apiKey, artist, limit = 10 }) {
-    if (!apiKey) throw new Error("Last.fm key missing");
-	if (!artist) return [];
-
-    const url = new URL(LASTFM_BASE);
-    url.searchParams.set("method", "artist.getSimilar");
-    url.searchParams.set("api_key", apiKey);
-    url.searchParams.set("artist", artist);
-    url.searchParams.set("autocorrect", "1");
-    url.searchParams.set("limit", String(limit));
-    url.searchParams.set("format", "json");
-
-    const res = await fetch(url.toString());
-    const data = await res.json();
-
-    if (!res.ok || data?.error) {
-        throw new Error(`Last.fm artist.getSimilar failed: ${data?.message || res.status}`);
-    }
-
-    const raw = data?.similarartists?.artist;
-    const items = Array.isArray(raw) ? raw : raw ? [raw] : [];
-
-    return items
-        .map(a => ({
-            name: (a?.name || "").trim(),
-            match: Number(a?.match ?? 0),
-        }))
-        .filter(a => a.name);
-}
-
-// Fallback: Get similar artists top tracks if similar songs is unavailable
-export async function lastfmGetArtistTopTracks({ apiKey, artist, limit = 10 }) {
-    if (!apiKey) throw new Error("Last.fm key missing");
-	if (!artist) return [];
-
-    const url = new URL(LASTFM_BASE);
-    url.searchParams.set("method", "artist.getTopTracks");
-    url.searchParams.set("api_key", apiKey);
-    url.searchParams.set("artist", artist);
-    url.searchParams.set("autocorrect", "1");
-    url.searchParams.set("limit", String(limit));
-    url.searchParams.set("format", "json");
-
-    const res = await fetch(url.toString());
-    const data = await res.json();
-
-    if (!res.ok || data?.error) {
-        throw new Error(`Last.fm artist.getTopTracks failed: ${data?.message || res.status}`);
-    }
-
-    const raw = data?.toptracks?.track;
-    const items = Array.isArray(raw) ? raw : raw ? [raw] : [];
-
-    return items
-        .map(t => ({
-            name: (t?.name || "").trim(),
-            artist: (t?.artist?.name || t?.artist || "").trim(),
-        }))
-        .filter(t => t.name && t.artist);
 }
 
 export async function spotifyResolveTrackId(token, { name, artist, market = "GB" }) {

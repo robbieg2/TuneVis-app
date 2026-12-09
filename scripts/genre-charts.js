@@ -6,7 +6,8 @@
 // per genre, so genres use Spotify instead: tracks with that genre released this year or
 // last, sorted by Spotify's popularity score (which follows current listening), one song
 // per artist so a single new album can't fill the list. "All genres" still uses
-// Last.fm's weekly chart.chart.getTopTracks in the pages themselves.
+// today's worldwide chart from Deezer (deezer.js) in the pages themselves (Last.fm's
+// charts now need a paid subscription).
 import { getSpotifyToken } from "./auth.js";
 
 // The site's genre values that Spotify's genre: filter spells differently (checked

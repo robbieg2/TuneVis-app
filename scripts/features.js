@@ -5,10 +5,8 @@ import {
     similarityScore,
     spotifyFetch,
     spotifyResolveManyTrackIds,
-    lastfmGetSimilarTracks,
-	lastfmGetSimilarArtists,
-	lastfmGetArtistTopTracks,
 } from "./features-data.js";
+import { artistRadio, relatedArtists, artistTopTracks } from "./deezer.js";
 
 import {
 	drawMultiRadarChart,
@@ -675,42 +673,34 @@ async function init() {
         const seedArtistName = seedMeta?.artists?.[0]?.name || track.artists?.[0] || "";
         const seedTrackName = seedMeta?.name || track.name || "";
 
-        const LASTFM_API_KEY = "2e23f6b1b4b3345ab5e33a788a072303";
-		
+		// Candidates from Deezer (deezer.js; Last.fm's similar tracks now need a paid
+		// subscription): tracks in the same vein as the seed's artist (Deezer's artist
+		// radio), topped up with related artists' best-known tracks. At most 3 by the seed's
+		// own artist, so the list isn't just more of the same. Scored by audio features below.
 		let recMode = "similar tracks";
-		
-        let similarPairs = await lastfmGetSimilarTracks({
-            apiKey: LASTFM_API_KEY,
-            artist: seedArtistName,
-            track: seedTrackName,
-            limit: 35,
-        });
-		
-		if (!similarPairs.length) {
-			recMode = "similar artists";
-			
-			const similarArtists = await lastfmGetSimilarArtists({
-				apiKey: LASTFM_API_KEY,
-				artist: seedArtistName,
-				limit: 10,
-			});
-			
-			const topTrackPairs = [];
-			for (const a of similarArtists) {
-				const tops = await lastfmGetArtistTopTracks({
-					apiKey: LASTFM_API_KEY,
-					artist: a.name,
-					limit: 3,
-				});
-				topTrackPairs.push(...tops);
-			}
-			
-			similarPairs = topTrackPairs;
+		const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+		const seen = new Set();
+		let ownArtist = 0;
+		const keep = p => {
+			const key = `${p.name}|${p.artist}`.toLowerCase();
+			if (!p.name || seen.has(key) || same(p.name, seedTrackName)) return false;
+			if (same(p.artist, seedArtistName) && ++ownArtist > 3) return false;
+			seen.add(key);
+			return true;
+		};
+
+		let similarPairs = (await artistRadio(seedArtistName, 40)).filter(keep);
+
+		if (similarPairs.length < 20) {
+			if (!similarPairs.length) recMode = "similar artists";
+			const related = await relatedArtists(seedArtistName, 8);
+			const tops = await Promise.all(related.map(a => artistTopTracks(a.name, 3)));
+			similarPairs.push(...tops.flat().filter(keep));
 		}
-		
+
 		if (!similarPairs.length) {
 			renderRecommendations([], {
-				subtitle: "Last.fm couldn't find similar tracks for this seed",
+				subtitle: "Couldn't find similar tracks for this song",
 			});
 			drawMultiRadarChart([{ label:`Seed: ${track.name}`, id: track.id, features: seedFeatures, isSeed:true }]);
 			drawSimilarityBarChart([]);
@@ -725,7 +715,7 @@ async function init() {
 
         if (!candidateIds.length) {
             renderRecommendations([], {
-				subtitle: "Couldn't resolve Last.fm tracks on Spotify",
+				subtitle: "Couldn't find the similar tracks on Spotify",
 			});
             drawMultiRadarChart([{ label: `Seed: ${track.name}`, id: track.id, features: seedFeatures, isSeed: true }]);
             drawSimilarityBarChart([]);
