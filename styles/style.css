@@ -2439,8 +2439,187 @@ button:disabled {
 .username-status.error   { color: #ff8a8a; opacity: 1; }
 .username-status.success { color: #4fe08a; opacity: 1; }
 
+/* Profile pictures (avatars.js): the account page's picker, and pictures in the
+   round avatars, the account page header and the header button. */
+.avatar-picker {
+    margin: 22px 0 4px;
+    padding-top: 18px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.avatar-picker-title {
+    margin: 0 0 4px;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.avatar-picker-note {
+    margin: 0 0 12px;
+    font-size: 13px;
+    opacity: 0.7;
+}
+
+.avatar-grid {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.avatar-group-label {
+    grid-column: 1 / -1;
+    margin-top: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    opacity: 0.6;
+}
+
+.avatar-option {
+    width: 100%;
+    max-width: 56px;
+    aspect-ratio: 1;
+    padding: 0;
+    border-radius: 50%;
+    border: 3px solid transparent;
+    background: rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: transform 0.12s, border-color 0.12s;
+}
+
+.avatar-option img {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.avatar-option.selected {
+    border-color: #1db954;
+    box-shadow: 0 0 0 2px rgba(29, 185, 84, 0.35);
+}
+
+.avatar-option:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+}
+
+.avatar-option:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+@media (hover: hover) {
+    .avatar-option:not(:disabled):hover { transform: scale(1.08); }
+}
+
+.avatar-option-letter {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    font-family: "Fredoka", sans-serif;
+    font-size: 20px;
+    font-weight: 600;
+    color: #fff;
+    background: linear-gradient(135deg, #ff8fd8 0%, #b57bff 55%, #1db954 100%);
+}
+
+.avatar.has-picture,
+.account-avatar.has-picture,
+.account-chip.has-picture {
+    overflow: hidden;
+    background: none;
+    padding: 0;
+}
+
+.avatar.has-picture img,
+.account-avatar.has-picture img,
+.account-chip.has-picture img {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* Header button's menu (account-nav.js), placed under the button by script. */
+.account-menu {
+    position: fixed;
+    z-index: 50;
+    min-width: 210px;
+    max-width: calc(100vw - 16px);
+    padding: 6px;
+    box-sizing: border-box;
+    background: rgba(28, 28, 32, 0.98);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+    text-align: left;
+}
+
+.account-menu[hidden] { display: none; }
+
+.account-menu-who {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px 10px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    min-width: 0;
+}
+
+.account-menu-name {
+    font-weight: 700;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
+.account-menu-email {
+    font-size: 12px;
+    opacity: 0.6;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.account-menu-item {
+    display: block;
+    width: 100%;
+    padding: 9px 10px;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: #fff;
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    box-sizing: border-box;
+}
+
+.account-menu-item:focus-visible {
+    outline: 2px solid #1db954;
+    outline-offset: -2px;
+}
+
+.account-menu-signout {
+    margin-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 0 0 8px 8px;
+    color: #ff9a9a;
+}
+
+@media (hover: hover) {
+    .account-menu-item:hover { background: rgba(255, 255, 255, 0.08); }
+}
+
 @media (max-width: 768px) {
     .username-input-wrap input { font-size: 16px; }
+    .avatar-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 }
 
 /* ── Star ratings (album rankings) ───────────────────────────── */

@@ -5,8 +5,10 @@ import {
 } from "./supabase.js";
 import { clearRecentCache } from "./auth.js";
 import {
-    usernameProblem, getMyUsername, isUsernameAvailable, saveUsername, syncUsernameToSession,
+    usernameProblem, getMyProfile, isUsernameAvailable, saveUsername, syncUsernameToSession,
+    saveAvatar, syncAvatarToSession,
 } from "./profile.js";
+import { AVATARS, avatarSrc, avatarLabel, isAvatar } from "./avatars.js";
 
 const MIN_PASSWORD = 8;
 const page = document.body.dataset.authPage;
@@ -238,9 +240,18 @@ function initUsername(user) {
     const saveBtn = document.getElementById("username-save");
     const nameEl = document.getElementById("account-username");
     const avatarEl = document.getElementById("account-avatar");
+    const profileLink = document.getElementById("view-profile-link");
     const HINT = "3–20 characters: letters, numbers and underscores.";
 
     let current = user.username;   // display copy from the session until the table answers
+    let picture = user.avatar;     // likewise for the profile picture
+    let picturesOn = false;        // the avatar column exists (profile-pictures migration)
+    const picker = initAvatarPicker({
+        get username() { return current; },
+        get picture() { return picture; },
+        set picture(key) { picture = key; renderProfile(); },
+        get email() { return user.email; },
+    });
     let checkId = 0;
     let checkTimer = null;
 
@@ -252,9 +263,15 @@ function initUsername(user) {
     function renderProfile() {
         nameEl.textContent = current ? `@${current}` : "No username yet";
         nameEl.classList.toggle("unset", !current);
-        avatarEl.textContent = (current || user.email || "?").charAt(0).toUpperCase();
+        const src = avatarSrc(picture);
+        avatarEl.classList.toggle("has-picture", Boolean(src));
+        if (src) avatarEl.innerHTML = `<img src="${src}" alt="">`;
+        else avatarEl.textContent = (current || user.email || "?").charAt(0).toUpperCase();
         label.textContent = current ? "Username" : "Choose a username";
         saveBtn.textContent = current ? "Change username" : "Save username";
+        profileLink.hidden = !current;
+        if (current) profileLink.href = `profile.html?u=${encodeURIComponent(current)}`;
+        if (picturesOn) picker.render();
     }
 
     function refreshButton() {
@@ -267,8 +284,16 @@ function initUsername(user) {
     refreshButton();
 
     // The table is the source of truth; the session copy may be stale or missing.
-    getMyUsername().then(name => {
+    getMyProfile().then(({ username: name, avatar, pictures }) => {
         current = name;
+        picturesOn = pictures;
+        if (pictures) {
+            picture = avatar;
+            picker.show();
+            syncAvatarToSession(avatar);
+        } else {
+            picture = null;
+        }
         if (!input.value.trim() || input.value.trim() === user.username) input.value = name || "";
         renderProfile();
         refreshButton();
@@ -315,6 +340,65 @@ function initUsername(user) {
             setStatus(`Saved — you're @${value}.`, "success");
         }).then(refreshButton);   // busy() re-enables the button; an unchanged name can't be re-saved
     });
+}
+
+// ── Profile picture (account page) ────────────────────────────────────
+// A grid of TuneVis's pictures (avatars.js) plus "Letter" (no picture). Picking one
+// saves it straight away; it needs a username first (the profiles row).
+function initAvatarPicker(state) {
+    const section = document.getElementById("avatar-picker");
+    const grid = document.getElementById("avatar-grid");
+    const note = document.getElementById("avatar-picker-note");
+    const status = document.getElementById("avatar-status");
+    const NOTE = note.textContent;
+    let saving = 0;
+
+    const setStatus = (text, tone = "") => {
+        status.textContent = text;
+        status.className = `username-status ${tone}`.trim();
+    };
+
+    function option(key, label, inner) {
+        const on = (state.picture || null) === key;
+        return `<button type="button" class="avatar-option${on ? " selected" : ""}" role="radio"
+                    aria-checked="${on}" data-key="${key || ""}" title="${label}" aria-label="${label}"
+                    ${state.username ? "" : "disabled"}>${inner}</button>`;
+    }
+
+    function render() {
+        const letter = (state.username || state.email || "?").charAt(0).toUpperCase();
+        const groups = [...new Set(AVATARS.map(a => a.group))];
+        grid.innerHTML = `<span class="avatar-group-label">No picture</span>` + option(null, "No picture (your initial)", `<span class="avatar-option-letter">${letter.replace(/[<>&"]/g, "")}</span>`)
+            + groups.map(g => `<span class="avatar-group-label">${g}</span>`
+                + AVATARS.filter(a => a.group === g)
+                    .map(a => option(a.key, a.label, `<img src="${avatarSrc(a.key)}" alt="">`)).join("")).join("");
+        note.textContent = state.username ? NOTE : "Choose a username above first, then pick a picture.";
+    }
+
+    grid.addEventListener("click", async e => {
+        const btn = e.target.closest(".avatar-option");
+        if (!btn || btn.disabled) return;
+        const key = isAvatar(btn.dataset.key) ? btn.dataset.key : null;
+        if (key === (state.picture || null)) return;
+        const before = state.picture || null;
+        const id = ++saving;
+        state.picture = key;   // shows it straight away; put back if saving fails
+        grid.querySelector(`.avatar-option[data-key="${key || ""}"]`)?.focus();
+        setStatus("Saving…");
+        const result = await saveAvatar(key);
+        if (id !== saving) return;   // a newer pick is on its way
+        if (result.error) {
+            state.picture = before;
+            setStatus(result.error, "error");
+            return;
+        }
+        setStatus(key ? `Saved — your picture is the ${avatarLabel(key).toLowerCase()}.` : "Saved — your initial is shown instead of a picture.", "success");
+    });
+
+    return {
+        render,
+        show() { section.hidden = false; render(); },
+    };
 }
 
 // ── Start ─────────────────────────────────────────────────────────────

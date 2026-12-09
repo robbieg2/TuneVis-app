@@ -6,7 +6,8 @@ import { loopCarousel } from "./loop-carousel.js";
 import { genreTrendingTracks } from "./genre-charts.js";
 import { chartTracks } from "./deezer.js";
 
-const TRENDING_CACHE_KEY = "tunevis_trending_cache";
+// v2: copies saved while Last.fm was failing were empty lists; a new name skips them.
+const TRENDING_CACHE_KEY = "tunevis_trending_cache_v2";
 const TRENDING_CACHE_TTL = 60 * 60 * 1000; // 1 hour
 
 const searchInput = document.getElementById("search-input");
@@ -115,7 +116,8 @@ async function fetchTrendingTracks(genre = "all") {
   // Check cache first
   try {
     const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
-    if (cached && Date.now() - cached.cachedAt < TRENDING_CACHE_TTL) {
+    // An empty list is never reused: it means the lookup failed last time.
+    if (cached && Date.now() - cached.cachedAt < TRENDING_CACHE_TTL && cached.tracks?.length) {
       return cached.tracks;
     }
   } catch {}
@@ -125,7 +127,9 @@ async function fetchTrendingTracks(genre = "all") {
   // A genre: popular recent Spotify tracks in it (genre-charts.js).
   if (isGenreScoped) {
     const current = await genreTrendingTracks(genre, { limit: 8 }).catch(() => []);
-    try { localStorage.setItem(cacheKey, JSON.stringify({ tracks: current, cachedAt: Date.now() })); } catch {}
+    if (current.length) {
+      try { localStorage.setItem(cacheKey, JSON.stringify({ tracks: current, cachedAt: Date.now() })); } catch {}
+    }
     return current;
   }
 
@@ -156,9 +160,9 @@ async function fetchTrendingTracks(genre = "all") {
   // Two chart entries can resolve to the same Spotify track: show it once.
   const resolved = found.filter((item, i) => item && found.findIndex(x => x?.id === item.id) === i).slice(0, 8);
 
-  // Cache result
+  // Cache result (never an empty one: that's a failed lookup)
   try {
-    localStorage.setItem(cacheKey, JSON.stringify({ tracks: resolved, cachedAt: Date.now() }));
+    if (resolved.length) localStorage.setItem(cacheKey, JSON.stringify({ tracks: resolved, cachedAt: Date.now() }));
   } catch {}
 
   return resolved;

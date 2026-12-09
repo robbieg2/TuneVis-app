@@ -643,3 +643,66 @@ $$;
 
 revoke all on function public.post_activity(uuid[]) from public, anon;
 grant execute on function public.post_activity(uuid[]) to authenticated;
+
+
+-- ===========================================================================
+-- Migration (Dec 2026): profile pictures
+-- On an existing database, run just this block (from here to the end of the file)
+-- in the SQL Editor. Needs the social and likes-and-comments blocks.
+--
+-- A profile picture is one of TuneVis's built-in pictures (animals, instruments),
+-- stored by name ("fox", "guitar"); no uploads. Seen by the same people who can see
+-- the username. The three lookups that hand out usernames now hand out the picture
+-- too, so they're dropped and created again (a function's columns can't change).
+-- ===========================================================================
+
+alter table public.profiles add column avatar text
+  constraint profiles_avatar_check check (avatar is null or avatar ~ '^[a-z][a-z0-9_]{1,19}$');
+
+drop function public.search_profiles(text);
+create function public.search_profiles(p_query text)
+returns table (user_id uuid, username text, avatar text)
+language sql stable security definer set search_path = '' as $$
+  select p.user_id, p.username, p.avatar from public.profiles p
+  where char_length(trim(p_query)) >= 2
+    and starts_with(lower(p.username), lower(trim(p_query)))   -- no LIKE, so nothing typed is a wildcard
+    and p.user_id <> (select auth.uid())
+  order by lower(p.username)
+  limit 10;
+$$;
+
+drop function public.profile_by_username(text);
+create function public.profile_by_username(p_username text)
+returns table (user_id uuid, username text, avatar text)
+language sql stable security definer set search_path = '' as $$
+  select p.user_id, p.username, p.avatar from public.profiles p
+  where lower(p.username) = lower(trim(p_username));
+$$;
+
+drop function public.post_activity(uuid[]);
+create function public.post_activity(p_post_ids uuid[])
+returns table (post_id uuid, kind text, id uuid, user_id uuid, username text, body text, created_at timestamptz, avatar text)
+language sql stable security definer set search_path = '' as $$
+  with visible as (
+    select p.id from public.ranking_posts p
+    where p.id = any (p_post_ids)
+      and (p.user_id = (select auth.uid()) or public.is_friend(p.user_id))
+  )
+  select l.post_id, 'like', null::uuid, l.user_id, pr.username, null::text, l.created_at, pr.avatar
+  from public.post_likes l
+  join visible v on v.id = l.post_id
+  left join public.profiles pr on pr.user_id = l.user_id
+  union all
+  select c.post_id, 'comment', c.id, c.user_id, pr.username, c.body, c.created_at, pr.avatar
+  from public.post_comments c
+  join visible v on v.id = c.post_id
+  left join public.profiles pr on pr.user_id = c.user_id
+  order by 7;
+$$;
+
+revoke all on function public.search_profiles(text) from public, anon;
+revoke all on function public.profile_by_username(text) from public, anon;
+revoke all on function public.post_activity(uuid[]) from public, anon;
+grant execute on function public.search_profiles(text) to authenticated;
+grant execute on function public.profile_by_username(text) to authenticated;
+grant execute on function public.post_activity(uuid[]) to authenticated;

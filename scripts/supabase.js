@@ -39,14 +39,17 @@ export function getSupabase() {
     return clientPromise;
 }
 
-// { id, email, username } from a Supabase user. username is the display copy kept in
-// user_metadata (profile.js); the user can write their own metadata, so it's only
-// used if it still looks like a valid username, and only for display.
+// { id, email, username, avatar } from a Supabase user. username and avatar are the
+// display copies kept in user_metadata (profile.js); the user can write their own
+// metadata, so they're only used if they still look valid, and only for display
+// (avatar is checked again against the list in avatars.js before it's drawn).
 function toUser(u) {
     if (!u) return null;
     const name = u.user_metadata?.username;
     const username = typeof name === "string" && /^[A-Za-z0-9_]{3,20}$/.test(name) ? name : null;
-    return { id: u.id, email: u.email || "", username };
+    const pic = u.user_metadata?.avatar;
+    const avatar = typeof pic === "string" && /^[a-z][a-z0-9_]{1,19}$/.test(pic) ? pic : null;
+    return { id: u.id, email: u.email || "", username, avatar };
 }
 
 // The signed-in user ({ id, email, username }) or null. Reads the stored session; the

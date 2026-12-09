@@ -4,12 +4,19 @@ import { esc } from "./auth.js";
 import { rankingUrl, KIND_LABELS } from "./saved-rankings.js";
 import { starsHtml, formatRating } from "./star-rating.js";
 import { sendFriendRequest, acceptFriendRequest, removeFriendship } from "./social-data.js";
+import { avatarFor, avatarSrc } from "./avatars.js";
 
 export const profileUrl = username => `profile.html?u=${encodeURIComponent(username)}`;
 
-// A round avatar with the username's first letter, coloured from the name.
-export function avatarHtml(username, size = 40) {
+// A round avatar: the person's profile picture (avatars.js; pass `picture` to choose
+// one, otherwise the one remembered for that username), or else the username's first
+// letter, coloured from the name.
+export function avatarHtml(username, size = 40, picture = avatarFor(username)) {
     const name = String(username || "?");
+    const src = avatarSrc(picture);
+    if (src) {
+        return `<span class="avatar has-picture" style="width:${size}px;height:${size}px" aria-hidden="true"><img src="${esc(src)}" alt="" width="${size}" height="${size}"></span>`;
+    }
     let h = 0;
     for (const ch of name.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) % 360;
     return `<span class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.45)}px;--avatar-hue:${h}" aria-hidden="true">${esc(name.charAt(0).toUpperCase())}</span>`;

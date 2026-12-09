@@ -5,6 +5,7 @@
 //
 // Before the social migration has been run the tables don't exist; every loader then
 // reports { available: false } so the pages can say so instead of failing.
+import { rememberAvatars } from "./avatars.js";
 import { getSupabase, getUser } from "./supabase.js";
 import { sameSubject } from "./album-editions.js";
 
@@ -31,12 +32,17 @@ async function selectRankings(build) {
 }
 
 // { user_id → username } for these accounts (the ones you can see: friends, requests).
+// Their profile pictures are remembered for avatarHtml() (avatars.js); before the
+// profile-pictures migration there's no avatar column, so it asks without it.
 async function usernames(ids) {
     const unique = [...new Set(ids)].filter(Boolean);
     if (!unique.length) return new Map();
     const { supabase } = await client();
-    const { data, error } = await supabase.from("profiles").select("user_id, username").in("user_id", unique);
+    const ask = columns => supabase.from("profiles").select(columns).in("user_id", unique);
+    let { data, error } = await ask("user_id, username, avatar");
+    if (error?.code === "42703" || error?.code === "PGRST204") ({ data, error } = await ask("user_id, username"));
     if (error) throw error;
+    rememberAvatars(data);
     return new Map((data || []).map(p => [p.user_id, p.username]));
 }
 
@@ -46,6 +52,7 @@ export async function searchProfiles(query) {
     const { supabase } = await client();
     const { data, error } = await supabase.rpc("search_profiles", { p_query: query });
     if (error) throw error;
+    rememberAvatars(data);
     return data || [];
 }
 
@@ -54,6 +61,7 @@ export async function profileByUsername(username) {
     const { supabase } = await client();
     const { data, error } = await supabase.rpc("profile_by_username", { p_username: username });
     if (error) throw error;
+    rememberAvatars(data);
     return data?.[0] || null;
 }
 
@@ -192,6 +200,7 @@ async function postActivity(postIds) {
         console.warn("[feed] likes and comments couldn't be loaded:", error);
         return { available: false, rows: [] };
     }
+    rememberAvatars(data);
     return { available: true, rows: data || [] };
 }
 

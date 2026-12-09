@@ -4,6 +4,7 @@
 // A copy is kept in the account's user_metadata so the header can show it from the
 // session without an extra query on every page; it is only ever used for display.
 import { getSupabase, getUser } from "./supabase.js";
+import { isAvatar, rememberAvatar } from "./avatars.js";
 
 export const USERNAME_MIN = 3;
 export const USERNAME_MAX = 20;
@@ -25,18 +26,64 @@ export function usernameProblem(name) {
     return null;
 }
 
-// The signed-in user's username, or null if they haven't chosen one.
-export async function getMyUsername() {
+// The signed-in user's profile: { username, avatar, pictures } (username null if they
+// haven't chosen one; pictures false before the profile-pictures migration, when there's
+// no avatar column). Remembers the picture for avatarHtml().
+export async function getMyProfile() {
     const supabase = await getSupabase();
     const user = await getUser();
-    if (!supabase || !user) return null;
+    if (!supabase || !user) return { username: null, avatar: null, pictures: false };
+    const ask = columns => supabase.from("profiles").select(columns).eq("user_id", user.id).maybeSingle();
+    let pictures = true;
+    let { data, error } = await ask("username, avatar");
+    if (error?.code === "42703" || error?.code === "PGRST204") {
+        pictures = false;
+        ({ data, error } = await ask("username"));
+    }
+    if (error) throw error;
+    const username = data?.username ?? null;
+    const avatar = isAvatar(data?.avatar) ? data.avatar : null;
+    if (username && pictures) rememberAvatar(username, avatar);
+    return { username, avatar, pictures };
+}
+
+// The signed-in user's username, or null if they haven't chosen one.
+export async function getMyUsername() {
+    return (await getMyProfile()).username;
+}
+
+// Saves the profile picture (a key from avatars.js, or null for the letter). Needs a
+// username first (the profiles row). Returns { ok: true } or { error: "message" }.
+export async function saveAvatar(key) {
+    const value = isAvatar(key) ? key : null;
+    const supabase = await getSupabase();
+    const user = await getUser();
+    if (!supabase || !user) return { error: "Please sign in again to change your picture." };
     const { data, error } = await supabase
         .from("profiles")
-        .select("username")
+        .update({ avatar: value })
         .eq("user_id", user.id)
-        .maybeSingle();
-    if (error) throw error;
-    return data?.username ?? null;
+        .select("username");
+    if (error) {
+        console.error("[accounts] Could not save profile picture:", error);
+        return { error: "Your picture couldn't be saved just now. Please try again." };
+    }
+    if (!data?.length) return { error: "Choose a username first, then pick a picture." };
+    rememberAvatar(data[0].username, value);
+    // The header's copy, like the username's. Not critical if it fails.
+    await supabase.auth.updateUser({ data: { avatar: value } }).catch(() => {});
+    return { ok: true };
+}
+
+// Brings the session's copy of the picture in line with the table.
+export async function syncAvatarToSession(avatar) {
+    const supabase = await getSupabase();
+    if (!supabase) return;
+    const { data } = await supabase.auth.getSession();
+    const current = data?.session?.user?.user_metadata?.avatar ?? null;
+    if ((avatar ?? null) !== current) {
+        await supabase.auth.updateUser({ data: { avatar: avatar ?? null } }).catch(() => {});
+    }
 }
 
 // true / false, or null if it couldn't be checked (the save itself still enforces it).

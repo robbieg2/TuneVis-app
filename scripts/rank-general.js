@@ -303,7 +303,7 @@ async function loadPopularPool(forMode, forGenre = "all") {
     const cacheKey = `tunevis_general_${forMode}_${forGenre}_cache`;
     try {
         const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
-        if (cached && Date.now() - cached.cachedAt < POOL_CACHE_TTL && Array.isArray(cached.items)) {
+        if (cached && Date.now() - cached.cachedAt < POOL_CACHE_TTL && Array.isArray(cached.items) && cached.items.length) {
             return cached.items;
         }
     } catch {}
@@ -311,7 +311,7 @@ async function loadPopularPool(forMode, forGenre = "all") {
     const items = forMode === "artist" ? await fetchPopularArtists(forGenre) : await fetchPopularTracks(forGenre);
 
     try {
-        localStorage.setItem(cacheKey, JSON.stringify({ items, cachedAt: Date.now() }));
+        if (items.length) localStorage.setItem(cacheKey, JSON.stringify({ items, cachedAt: Date.now() }));   // never cache a failed (empty) lookup
     } catch {}
 
     return items;
